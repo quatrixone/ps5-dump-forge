@@ -1140,17 +1140,26 @@ fn prepare_with(
                 let n = own.chunk_count();
                 let pak =
                     crate::playgo::unreal_pak_chunk_max(files.iter().map(|f| f.path.as_str()));
-                // Another game's tables would map none of this game's files.
-                let title = |id: &str| id.get(7..16).map(str::to_string);
+                // The table's content id is not checked: Sony's EU Uncharted (PPSA05684) carries the
+                // US one's (#103). The file map must place the game's data instead; tables of another
+                // game or build don't. shortcut: 90% is a guess, lower it if a real dump falls short.
+                let (mut mapped, mut total) = (0u64, 0u64);
+                for f in files
+                    .iter()
+                    .filter(|f| !f.path.starts_with("sce_sys/") && !is_fakelib(&f.path))
+                {
+                    total = total.saturating_add(f.size);
+                    if own.chunk_of(&f.path).is_some() {
+                        mapped = mapped.saturating_add(f.size);
+                    }
+                }
                 if !request.kraken {
                     Err("the build is not Kraken-compressed".to_string())
-                } else if title(&own.content_id).is_none()
-                    || title(&own.content_id) != title(&content_id)
-                {
-                    Err(format!("its playgo-chunk.dat is for {}", own.content_id))
-                } else if !files.iter().any(|f| own.chunk_of(&f.path).is_some()) {
-                    // Tables of another build of this game.
-                    Err("none of the game's files is in its file map".to_string())
+                } else if mapped == 0 || mapped < total - total / 10 {
+                    Err(format!(
+                        "its file map places {}% of the game's bytes, not 90%",
+                        (u128::from(mapped) * 100 / u128::from(total.max(1))) as u64
+                    ))
                 } else if let Some(k) = pak.filter(|&k| k >= n) {
                     Err(format!("an Unreal pak names chunk {k} of {n}"))
                 } else if let Some(k) = named.filter(|&k| k > u32::from(n)) {

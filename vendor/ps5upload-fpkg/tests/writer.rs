@@ -401,11 +401,9 @@ fn a_dump_with_its_playgo_tables_keeps_its_layout() {
         "playgo-hash-table.dat",
         "playgo-ficm.dat",
     ] {
-        let mut data = std::fs::read(fixture.join(name)).unwrap();
-        if name == "playgo-chunk.dat" {
-            // The fixture's table names PPSA99999: made this game's, as a dump's own is.
-            data[0x47..0x50].copy_from_slice(&CONTENT_ID.as_bytes()[7..16]);
-        }
+        // The fixture's chunk table names PPSA99999, another title: kept, as Sony's EU
+        // Uncharted carries the US one's (#103).
+        let data = std::fs::read(fixture.join(name)).unwrap();
         std::fs::write(src.path().join("sce_sys").join(name), data).unwrap();
     }
     std::fs::write(src.path().join("sce_sys/playgo-scenario.json"), SCENARIOS).unwrap();
@@ -416,6 +414,8 @@ fn a_dump_with_its_playgo_tables_keeps_its_layout() {
         )
         .unwrap();
     }
+    // write_tree's large.bin is not in the fixture's map; a dump's game files are.
+    std::fs::remove_file(src.path().join("data/large.bin")).unwrap();
     let out = TempDir::new("own-layout-out");
     let mut request = BuildRequest::production(src.path(), out.path());
     request.time = Some((1_700_000_000, 0));
@@ -519,6 +519,22 @@ fn a_dump_with_its_playgo_tables_keeps_its_layout() {
     assert_eq!(
         json["chunkSupportedLanguages"],
         serde_json::json!(["ja-JP", "en-US", "fr-FR", "de-DE"])
+    );
+
+    // Tables of another build: most of the game's bytes are not in the map, so they are not kept.
+    std::fs::write(src.path().join("data/large.bin"), noise(7 << 20, 2_000_000)).unwrap();
+    let out = TempDir::new("own-layout-unmapped-out");
+    let mut request = BuildRequest::production(src.path(), out.path());
+    request.time = Some((1_700_000_000, 0));
+    let mut log = Vec::new();
+    build::build(&request, &mut |l| log.push(l.to_string())).unwrap();
+    assert!(
+        log.iter().any(|l| {
+            l.starts_with(
+            "PlayGo: the game's own layout is not kept (its file map places 37% of the game's bytes"
+        )
+        }),
+        "{log:?}"
     );
 }
 
